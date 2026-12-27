@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuan Hunter</title>
+<meta name="claude:search" content="Alat bantu disiplin trading saham. Pantau porsi portofolio, hitung jumlah lot dan cut loss, isi jurnal transaksi, dan uji sinyal beli jual dari file CSV harga.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap">
+<style>
+/* satu kolom, tab di atas, angka rata */
+:root{--bg:#eef2f1;--card:#fff;--fg:#14211f;--mut:#56706b;--line:#d5dfdd;--acc:#0b6b62;--onacc:#fff;--up:#137a3d;--down:#b3261e;--warnbg:#fdecc8;--warnfg:#6b4400}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1514;--card:#17211f;--fg:#e6efed;--mut:#93aaa5;--line:#2b3b38;--acc:#4fc3b4;--onacc:#05201c;--up:#5fd08a;--down:#ff8a80;--warnbg:#43340f;--warnfg:#ffd98a;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1514;--card:#17211f;--fg:#e6efed;--mut:#93aaa5;--line:#2b3b38;--acc:#4fc3b4;--onacc:#05201c;--up:#5fd08a;--down:#ff8a80;--warnbg:#43340f;--warnfg:#ffd98a;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:620px;margin:0 auto;padding-block:16px 40px;display:flex;flex-direction:column;gap:12px}
+h1,h2,.big{font-family:'Space Grotesk',system-ui,sans-serif;margin:0}
+h1{font-size:22px}h2{font-size:16px}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+button{font:600 14px Inter,system-ui,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:9px 10px;cursor:pointer}
+button.pri,nav button{font-size:13px;padding:9px 2px}nav button[aria-selected="true"]{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+button.sm{font-size:12px;padding:4px 8px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+section{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.num,.big{font-variant-numeric:tabular-nums}.big{font-size:28px}
+.mut{color:var(--mut);font-size:13px}.up{color:var(--up)}.down{color:var(--down)}
+.warn{background:var(--warnbg);color:var(--warnfg);border-radius:8px;padding:8px 10px;font-size:13px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:12px;color:var(--mut);display:flex;flex-direction:column;gap:2px;min-width:0}
+input,textarea{width:100%;font:16px Inter,system-ui,sans-serif;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px}
+.wide{grid-column:1/-1}
+.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}.bar.over i{background:var(--down)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:4px 8px 4px 0;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+</style>
+<style>body{margin:0}</style>
+</head>
+<body>
+<main>
+<div><h1>Cuan Hunter</h1><div class="mut" id="store">Memuat data…</div></div>
+<nav id="nav"></nav>
+
+<section id="porto">
+  <div class="card"><div class="mut">Total Ekuitas</div><div class="big" id="eq">–</div><div id="pl" class="num"></div></div>
+  <div id="warns" style="display:flex;flex-direction:column;gap:6px"></div>
+  <div class="card" id="analisa" hidden></div>
+  <div id="list" style="display:flex;flex-direction:column;gap:8px"></div>
+  <form class="card" id="fpos"><h2>Tambah Atau Perbarui Saham</h2>
+    <div class="grid">
+      <label class="wide">Kode<input id="pk" required maxlength="8" autocapitalize="characters"></label>
+      <label>Modal Tertanam (Rp)<input id="pm" inputmode="numeric" required></label>
+      <label>Nilai Sekarang (Rp)<input id="pv" inputmode="numeric" required></label>
+    </div><button class="pri">Simpan Saham</button></form>
+  <form class="card" id="fset"><h2>Kas Dan Batas Risiko</h2>
+    <div class="grid">
+      <label>Kas (Rp)<input id="cash" inputmode="numeric"></label>
+      <label>Porsi Maks Per Saham (%)<input id="maxw" inputmode="decimal"></label>
+      <label>Risiko Per Transaksi (%)<input id="risk" inputmode="decimal"></label>
+      <label>Cut Loss (%)<input id="sl" inputmode="decimal"></label>
+    </div><button class="pri">Simpan Pengaturan</button></form>
+</section>
+
+<section id="calc" hidden>
+  <div class="card"><h2>Hitung Sebelum Membeli</h2>
+    <div class="grid">
+      <label>Harga Beli<input id="cp" inputmode="numeric" placeholder="contoh 2370"></label>
+      <label>Modal Total (Rp)<input id="ce" inputmode="numeric"></label>
+    </div></div>
+  <div class="card" id="cres" aria-live="polite"></div>
+</section>
+
+<section id="jurnal" hidden>
+  <div id="jstat" class="card"></div>
+  <form class="card" id="fj"><h2>Rencana Beli Baru</h2>
+    <div class="grid">
+      <label>Kode<input id="jk" required maxlength="8" autocapitalize="characters"></label>
+      <label>Lot<input id="jl" inputmode="numeric" required></label>
+      <label>Harga Beli<input id="jb" inputmode="numeric" required></label>
+      <label>Cut Loss Di Harga<input id="js" inputmode="numeric" required></label>
+      <label class="wide">Alasan Beli<textarea id="ja" rows="2" required></textarea></label>
+    </div><button class="pri">Catat Rencana</button><div id="jerr" class="down" role="alert"></div></form>
+  <div id="jlist" style="display:flex;flex-direction:column;gap:8px"></div>
+</section>
+
+<section id="analisa-csv" hidden>
+  <div class="card"><h2>Analisa Saham</h2>
+    <label>File CSV Kode Saham<input type="file" id="fa" accept=".csv,text/csv" multiple></label>
+    <label>Harga Beli Anda (Opsional, Untuk Satu Saham)<input id="ah" inputmode="numeric"></label>
+    <div class="mut">Format: Date, Open, High, Low, Close. Nama file diawali kode saham. File dibaca di perangkat ini saja.</div>
+  </div>
+  <div id="ares" style="display:flex;flex-direction:column;gap:8px"><div class="mut">Belum ada file. Pilih CSV untuk melihat titik beli, jual, dan cut loss.</div></div>
+  <div class="warn">Titik dihitung otomatis dari aturan yang dalam uji 5 saham masih rugi. Ini bukan nasihat investasi.</div>
+</section>
+
+<section id="sinyal" hidden>
+  <div class="card"><h2>Uji Aturan</h2>
+    <div class="mut">Beli: MA30 di atas MA60, harga koreksi dekat MA30, lalu tutup menembus MA10. Jual: cut loss 5%, target 10%, maksimal 15 hari, atau tutup di bawah MA10 saat untung. Biaya 0,15% beli dan 0,25% jual.</div>
+    <label>CSV Harga Saham (Boleh Beberapa)<input type="file" id="fs" accept=".csv,text/csv" multiple></label>
+    <label>CSV IHSG (Opsional, Filter MA50)<input type="file" id="fi" accept=".csv,text/csv"></label>
+    <div class="mut">Format: Date, Open, High, Low, Close, Adj Close. Nama file diawali kode saham. File dibaca di perangkat ini saja.</div>
+  </div>
+  <div id="sres" style="display:flex;flex-direction:column;gap:8px"><div class="mut">Belum ada file. Pilih CSV untuk melihat sinyal terakhir dan hasil uji.</div></div>
+  <div class="warn">Versi 1 aturan ini masih rugi pada uji 5 saham (rata-rata −0,73% per transaksi). Pakai untuk menguji, jangan dijadikan perintah beli.</div>
+</section>
+<div class="mut">Alat bantu belajar dan disiplin. Bukan nasihat investasi atau ajakan membeli atau menjual saham. Keputusan dan risiko ada pada pengguna.</div>
+</main>
+<script>
+function parseCSV(text){
+  const L=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+  const h=L[0].split(',').map(s=>s.trim().replace(/"/g,'').toLowerCase());
+  const ix=n=>h.indexOf(n), need=['date','open','high','low','close'];
+  if(need.some(n=>ix(n)<0)) throw new Error('Kolom wajib: Date, Open, High, Low, Close');
+  const out=[];
+  for(const line of L.slice(1)){
+    const c=line.split(',');
+    const o=+c[ix('open')],hi=+c[ix('high')],lo=+c[ix('low')],cl=+c[ix('close')];
+    if(![o,hi,lo,cl].every(v=>v>0)) continue;
+    const adj=ix('adj close')>=0?+c[ix('adj close')]:cl, f=adj>0?adj/cl:1;
+    out.push({d:c[ix('date')].slice(0,10),o:o*f,h:hi*f,l:lo*f,c:cl*f,raw:cl});
+  }
+  out.sort((a,b)=>a.d<b.d?-1:1);
+  if(out.length<62) throw new Error('Data terlalu pendek, minimal 62 hari bursa');
+  return out;
+}
+function sma(a,n){let s=0;return a.map((v,i)=>{s+=v;if(i>=n)s-=a[i-n];return i>=n-1?s/n:null})}
+function marketOK(ihsg){ // tanggal -> true jika IHSG di atas MA50
+  const m=sma(ihsg.map(r=>r.c),50), map={};
+  ihsg.forEach((r,i)=>map[r.d]=m[i]!==null&&r.c>m[i]); return map;
+}
+function backtest(d,mkt){
+  const C=d.map(r=>r.c),m10=sma(C,10),m30=sma(C,30),m60=sma(C,60),n=d.length;
+  const near=d.map((r,i)=>m30[i]!==null&&r.l<=m30[i]*1.02);
+  const sig=d.map((r,i)=>m60[i]!==null&&i>0&&C[i]>m10[i]&&C[i-1]<=m10[i-1]&&near.slice(Math.max(0,i-4),i+1).some(Boolean)&&m30[i]>m60[i]&&(!mkt||mkt[r.d]===true));
+  const T=[];let i=0;
+  while(i<n-1){
+    if(!sig[i]){i++;continue}
+    const e=i+1,p=d[e].o,st=p*.95,tg=p*1.1;let x=null,why='',j=e;
+    for(;j<n;j++){
+      const r=d[j];
+      if(j>e&&r.o<=st){x=r.o;why='cut loss'}
+      else if(r.l<=st){x=st;why='cut loss'}
+      else if(r.h>=tg){x=j>e?Math.max(r.o,tg):tg;why='target'}
+      else if(j-e+1>=15){x=r.c;why='waktu'}
+      else if(r.c<m10[j]&&r.c>p&&j+1<n){j++;x=d[j].o;why='MA10'}
+      if(x!==null)break;
+    }
+    const open=x===null;
+    if(open){j=n-1;x=C[n-1];why='terbuka'}
+    T.push({beli:d[e].d,jual:d[j].d,why,open,ret:x*(1-.0025)/(p*1.0015)-1});
+    i=Math.max(j,i+1);
+  }
+  const k=n-1;
+  return {trades:T,signalToday:sig[k],last:{d:d[k].d,c:d[k].raw,m10:m10[k],m30:m30[k],m60:m60[k]}};
+}
+function summarize(T){
+  const c=T.filter(t=>!t.open),w=c.filter(t=>t.ret>0);
+  const sum=a=>a.reduce((s,t)=>s+t.ret,0);
+  return {n:c.length,win:c.length?100*w.length/c.length:0,exp:c.length?100*sum(c)/c.length:0};
+}
+
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+const money=s=>+String(s).replace(/[^\d]/g,'')||0;
+const dec=(s,d)=>{const v=parseFloat(String(s).replace(',','.'));return v>0?v:d};
+const rp=v=>(v<0?'−':'')+'Rp'+Math.abs(Math.round(v)).toLocaleString('id-ID');
+const pct=(v,n=1)=>(v<0?'−':'+')+Math.abs(v).toLocaleString('id-ID',{maximumFractionDigits:n})+'%';
+const num=v=>Math.round(v).toLocaleString('id-ID');
+let S={cash:0,maxw:10,risk:.5,sl:5,pos:[],journal:[]};
+let doc=null,ready=false,chain=Promise.resolve();
+
+function note(t){$('store').textContent=t}
+function save(){
+  render();
+  const snap=JSON.parse(JSON.stringify(S));
+  if(doc) chain=chain.then(()=>doc.set(snap)).then(()=>note('Tersimpan di akun Anda, hanya Anda yang bisa membaca.')).catch(()=>note('Gagal menyimpan. Periksa koneksi lalu simpan ulang.'));
+  else { try{localStorage.setItem('dt',JSON.stringify(snap));note('Tersimpan di perangkat ini saja.')}catch(e){note('Data tidak bisa disimpan di tampilan ini.')} }
+}
+function lock(v){document.querySelectorAll('form button').forEach(b=>b.disabled=v)}
+async function init(){
+  try{Object.assign(S,JSON.parse(localStorage.getItem('dt')||'{}'))}catch(e){}
+  note('Data Anda hanya disimpan di perangkat ini.');
+  ['cash','maxw','risk','sl'].forEach(k=>$(k).value=k==='cash'?(S.cash?num(S.cash):''):String(S[k]).replace('.',','));
+  lock(false);render();
+}
+const TREN={};
+function renderAnalisa(){
+  const A=$('analisa');A.replaceChildren();const eq=equity();
+  A.hidden=!S.pos.length;if(!S.pos.length||!eq)return;
+  const P=[...S.pos].sort((a,b)=>b.v-a.v),top=P[0],w=v=>100*v/eq,stock=P.reduce((a,p)=>a+p.v,0);
+  const loss=P.reduce((a,p)=>a+Math.max(0,p.m-p.v),0);
+  const row=(a,b)=>{const r=el('div','row');r.append(el('span','mut',a),el('span','num',b));A.append(r)};
+  A.append(el('h2','','Analisa Porto'));
+  row('Dana Di Saham / Kas',w(stock).toFixed(0)+'% / '+w(S.cash).toFixed(0)+'%');
+  row('Posisi Terbesar',top.k+' '+w(top.v).toFixed(0)+'%');
+  const worst=[...P].sort((a,b)=>(a.v-a.m)-(b.v-b.m))[0];
+  if(loss&&worst.m>worst.v)row('Sumber Rugi Terbesar',worst.k+', '+Math.round(100*(worst.m-worst.v)/loss)+'% dari total rugi');
+  A.append(el('h2','','Uji Tekanan: Semua Saham Turun'));
+  [10,20,30].forEach(d=>row('Turun '+d+'%',rp(-stock*d/100)+' · ekuitas '+rp(eq-stock*d/100)));
+  A.append(el('h2','','Yang Perlu Diputuskan'));
+  const ul=el('ul');ul.style.cssText='margin:0;padding-left:18px';const li=t=>ul.append(el('li','',t));
+  P.forEach(p=>{
+    const over=p.v-eq*S.maxw/100,r=p.m?100*(p.v/p.m-1):0;
+    if(over>0)li(p.k+': '+rp(over)+' di atas batas porsi '+S.maxw+'%. Pertimbangkan mengurangi bertahap.');
+    if(r<=-S.sl)li(p.k+': rugi '+Math.abs(r).toFixed(1)+'%, sudah melewati cut loss '+S.sl+'%. Tulis alasan masih memegang dan batas keluarnya; jangan average down tanpa alasan baru.');
+    if(TREN[p.k]===false)li(p.k+': MA30 di bawah MA60 pada CSV yang Anda unggah (tren turun).');
+  });
+  if(!ul.children.length)li('Semua posisi masih dalam batas porsi dan cut loss Anda.');
+  A.append(ul,el('div','mut','Dihitung dari angka yang Anda isi dan batas risiko Anda. Unggah CSV di tab Sinyal (nama file diawali kode saham) untuk menambah cek tren.'));
+}
+const equity=()=>S.cash+S.pos.reduce((a,p)=>a+p.v,0);
+
+function delBtn(fn){const b=el('button','sm','Hapus');b.type='button';b.onclick=()=>{if(b.dataset.ok)fn();else{b.dataset.ok=1;b.textContent='Ketuk Lagi Untuk Hapus'}};return b}
+
+function renderPorto(){
+  const eq=equity(),m=S.pos.reduce((a,p)=>a+p.m,0),v=S.pos.reduce((a,p)=>a+p.v,0);
+  $('eq').textContent=rp(eq);
+  $('pl').textContent=m?'Untung/rugi '+rp(v-m)+' ('+pct(100*(v-m)/m)+')':'';
+  $('pl').className='num '+(v<m?'down':'up');
+  const W=$('warns');W.replaceChildren();
+  const add=t=>W.append(el('div','warn',t));
+  S.pos.forEach(p=>{const w=eq?100*p.v/eq:0;if(w>S.maxw)add(p.k+' '+w.toFixed(0)+'% dari ekuitas, batas Anda '+S.maxw+'%. Kelebihan sekitar '+rp(p.v-eq*S.maxw/100)+'.')});
+  const ad=S.pos.filter(p=>['AADI','ADMR','ADRO'].includes(p.k));
+  if(ad.length>1)add('Anda memegang '+ad.length+' saham grup Adaro. Risikonya cenderung bergerak bersama.');
+  const L=$('list');L.replaceChildren();
+  if(!S.pos.length)L.append(el('div','card mut','Belum ada saham. Isi modal dan nilai sekarang dari aplikasi sekuritas Anda di formulir bawah.'));
+  [...S.pos].sort((a,b)=>b.v-a.v).forEach(p=>{
+    const c=el('div','card'),w=eq?100*p.v/eq:0,r=p.m?100*(p.v/p.m-1):0;
+    const top=el('div','row');top.append(el('h2','',p.k),el('span','num '+(r<0?'down':'up'),pct(r)+' · '+rp(p.v-p.m)));
+    const bar=el('div','bar'+(w>S.maxw?' over':'')),i=el('i');i.style.width=Math.min(100,w)+'%';bar.append(i);
+    c.append(top,bar,el('div','mut num','Porsi '+w.toFixed(0)+'% · nilai '+rp(p.v)));
+    if(r<0&&p.v>0)c.append(el('div','mut num','Perlu naik '+pct(100*(p.m/p.v-1))+' untuk impas. Turun 10% lagi = '+rp(-p.v*.1)+'.'));
+    const act=el('div','row'),ed=el('button','sm','Ubah');ed.type='button';
+    ed.onclick=()=>{$('pk').value=p.k;$('pm').value=num(p.m);$('pv').value=num(p.v);$('fpos').scrollIntoView({behavior:'smooth'})};
+    act.append(ed,delBtn(()=>{S.pos=S.pos.filter(x=>x!==p);save()}));c.append(act);L.append(c);
+  });
+}
+function renderCalc(){
+  const R=$('cres');R.replaceChildren();
+  const p=money($('cp').value),eq=money($('ce').value)||equity();
+  $('ce').placeholder=equity()?num(equity()):'isi modal';
+  if(!p||!eq){R.append(el('div','mut','Isi harga beli dan modal untuk melihat jumlah lot.'));return}
+  const byRisk=eq*S.risk/100/(p*S.sl/100),byMax=eq*S.maxw/100/p,lot=Math.floor(Math.min(byRisk,byMax)/100),val=lot*100*p;
+  R.append(el('div','mut','Beli paling banyak'),el('div','big',lot+' lot'));
+  if(!lot){R.append(el('div','warn','Satu lot sudah melewati batas risiko Anda.'));return}
+  [['Nilai pembelian',rp(val)+' ('+(100*val/eq).toFixed(1)+'% modal)'],['Cut loss di',num(p*(1-S.sl/100))],['Target +10%',num(p*1.1)],['Rugi jika cut loss',rp(val*S.sl/100)+' + biaya']].forEach(([a,b])=>{const r=el('div','row');r.append(el('span','mut',a),el('span','num',b));R.append(r)});
+  R.append(el('div','mut','Harga bisa melompati cut loss, jadi rugi nyata bisa lebih besar. Bulatkan harga ke fraksi bursa.'));
+}
+function renderJurnal(){
+  const done=S.journal.filter(t=>t.x).sort((a,b)=>a.xt-b.xt),wins=done.filter(t=>t.x>t.b).length;
+  const total=done.reduce((a,t)=>a+(t.x-t.b)*t.l*100,0);
+  let streak=0;for(let i=done.length-1;i>=0&&done[i].x<done[i].b;i--)streak++;
+  const J=$('jstat');J.replaceChildren(el('h2','','Rekam Jejak'),el('div','num',done.length?done.length+' selesai · menang '+Math.round(100*wins/done.length)+'% · hasil '+rp(total)+' sebelum biaya':'Belum ada transaksi selesai.'));
+  if(streak>=3)J.append(el('div','warn',streak+' rugi beruntun. Berhenti 2 minggu dan evaluasi.'));
+  const L=$('jlist');L.replaceChildren();
+  [...S.journal].reverse().forEach(t=>{
+    const c=el('div','card'),top=el('div','row');
+    top.append(el('h2','',t.k+' · '+t.l+' lot'),el('span','mut',t.d));
+    c.append(top,el('div','num','Beli '+num(t.b)+' · cut loss '+num(t.s)),el('div','mut',t.a));
+    if(t.x){c.append(el('div','num '+(t.x<t.b?'down':'up'),'Keluar '+num(t.x)+' ('+pct(100*(t.x/t.b-1))+')'));if(t.x<t.s*.99)c.append(el('div','warn','Keluar di bawah batas cut loss yang direncanakan.'))}
+    else{const r=el('div','row'),i=el('input');i.inputMode='numeric';i.placeholder='Harga jual';i.id='x'+t.id;i.style.flex='1';i.style.width='auto';
+      const b=el('button','sm','Tutup Posisi');b.type='button';b.onclick=()=>{const x=money(i.value);if(!x){i.focus();return}t.x=x;t.xt=Date.now();save()};r.append(i,b);c.append(r)}
+    c.append(delBtn(()=>{S.journal=S.journal.filter(x=>x!==t);save()}));L.append(c);
+  });
+}
+function render(){renderAnalisa();renderPorto();renderCalc();renderJurnal()}
+
+const tabs=[['porto','Porto'],['calc','Hitung'],['jurnal','Jurnal'],['analisa-csv','Analisa'],['sinyal','Sinyal']];
+function show(id){tabs.forEach(([t])=>{$(t).hidden=t!==id;$('b-'+t).setAttribute('aria-selected',t===id)})}
+tabs.forEach(([t,l])=>{const b=el('button','',l);b.id='b-'+t;b.type='button';b.setAttribute('role','tab');b.onclick=()=>show(t);$('nav').append(b)});
+show('porto');
+
+$('fpos').onsubmit=e=>{e.preventDefault();const k=$('pk').value.trim().toUpperCase();if(!k)return;const p={k,m:money($('pm').value),v:money($('pv').value)};const i=S.pos.findIndex(x=>x.k===k);if(i<0)S.pos.push(p);else S.pos[i]=p;e.target.reset();save()};
+$('fset').onsubmit=e=>{e.preventDefault();S.cash=money($('cash').value);S.maxw=dec($('maxw').value,10);S.risk=dec($('risk').value,.5);S.sl=dec($('sl').value,5);save()};
+$('fj').onsubmit=e=>{e.preventDefault();const t={id:Date.now(),d:new Date().toLocaleDateString('id-ID'),k:$('jk').value.trim().toUpperCase(),l:money($('jl').value),b:money($('jb').value),s:money($('js').value),a:$('ja').value.trim()};
+  if(!t.k||!t.l||!t.b||!t.s||!t.a){$('jerr').textContent='Lengkapi semua isian.';return}
+  if(t.s>=t.b){$('jerr').textContent='Harga cut loss harus di bawah harga beli.';return}
+  const eq=equity(),risk=(t.b-t.s)*t.l*100;
+  $('jerr').textContent=eq&&risk>eq*S.risk/100?'Tercatat, tetapi risikonya '+rp(risk)+' melewati batas '+S.risk+'% modal.':'';
+  S.journal.push(t);e.target.reset();save()};
+$('cp').oninput=$('ce').oninput=renderCalc;
+
+async function runSignals(){
+  const R=$('sres'),files=[...$('fs').files];R.replaceChildren();
+  if(!files.length){R.append(el('div','mut','Pilih minimal satu CSV saham.'));return}
+  let mkt=null;
+  if($('fi').files[0]){try{mkt=marketOK(parseCSV(await $('fi').files[0].text()))}catch(e){R.append(el('div','warn','IHSG: '+e.message));return}}
+  const all=[];
+  for(const f of files){
+    const c=el('div','card'),name=f.name.split(/[._ -]/)[0].toUpperCase();
+    try{
+      const r=backtest(parseCSV(await f.text()),mkt),s=summarize(r.trades),x=r.last;all.push(...r.trades);TREN[name]=x.m30>x.m60;renderAnalisa();
+      const top=el('div','row');top.append(el('h2','',name),el('span',r.signalToday?'up':'mut',r.signalToday?'Syarat aturan terpenuhi':'Syarat belum terpenuhi'));
+      c.append(top,el('div','mut num','Data '+x.d+' · tutup '+num(x.c)+' · '+(x.m30>x.m60?'MA30 di atas MA60':'MA30 di bawah MA60, jangan beli')),
+        el('div','num '+(s.exp<0?'down':'up'),s.n+' transaksi · menang '+Math.round(s.win)+'% · rata-rata '+pct(s.exp,2)));
+      if(r.trades.length){const w=el('div','scroll'),t=el('table');const h=el('tr');['Beli','Jual','Alasan','Hasil'].forEach(v=>h.append(el('th','',v)));t.append(h);
+        r.trades.slice().reverse().forEach(q=>{const tr=el('tr');[q.beli,q.jual,q.why].forEach(v=>tr.append(el('td','',v)));tr.append(el('td',q.ret<0?'down':'up',pct(100*q.ret)));t.append(tr)});w.append(t);c.append(w)}
+    }catch(e){c.append(el('h2','',name),el('div','warn',e.message))}
+    R.append(c);
+  }
+  const s=summarize(all),c=el('div','card');
+  c.append(el('h2','','Gabungan'+(mkt?' dengan filter IHSG':' tanpa filter IHSG')),el('div','num '+(s.exp<0?'down':'up'),s.n+' transaksi · menang '+Math.round(s.win)+'% · rata-rata '+pct(s.exp,2)+' per transaksi'));
+  R.prepend(c);
+}
+$('fs').onchange=$('fi').onchange=runSignals;
+function tick(v){const t=v<200?1:v<500?2:v<2000?5:v<5000?10:25;return Math.round(v/t)*t}
+async function runAnalisa(){
+  const R=$('ares'),files=[...$('fa').files];R.replaceChildren();
+  if(!files.length){R.append(el('div','mut','Belum ada file. Pilih CSV untuk melihat titik beli, jual, dan cut loss.'));return}
+  const own=money($('ah').value);
+  for(const f of files){
+    const c=el('div','card'),name=f.name.split(/[._ -]/)[0].toUpperCase();
+    try{
+      const d=parseCSV(await f.text()),r=backtest(d,null),x=r.last,k=x.c/d[d.length-1].c;
+      const m10=x.m10*k,m30=x.m30*k,m60=x.m60*k,low=Math.min(...d.slice(-20).map(q=>q.l))*k,high=Math.max(...d.slice(-20).map(q=>q.h))*k;
+      const row=(a,b)=>{const q=el('div','row');q.append(el('span','mut',a),el('span','num',b));c.append(q)};
+      const up=m30>m60,status=r.signalToday?'Beli':up?'Tunggu':'Hindari';
+      const top=el('div','row');top.append(el('h2','',name),el('span',status==='Beli'?'up':status==='Hindari'?'down':'mut',status));
+      c.append(top,el('div','mut num','Data '+x.d+' · harga tutup '+num(x.c)));
+      if(up){
+        const entry=tick(r.signalToday?x.c:x.c>m10?m30*1.02:m10);
+        row('Titik Beli',num(entry));row('Titik Jual (+10%)',num(tick(entry*1.1)));row('Cut Loss (−5%)',num(tick(entry*.95)));
+        c.append(el('div','mut',r.signalToday?'Syarat aturan terpenuhi pada data terakhir. Harga beli sebenarnya mengikuti pembukaan hari berikutnya.':x.c>m10?'Harga belum koreksi. Tunggu turun ke sekitar titik beli, lalu tutup di atas rata-rata 10 hari.':'Tren naik. Beli hanya jika harga ditutup menembus titik ini setelah koreksi dekat '+num(tick(m30))+'.'));
+      }else{
+        row('Titik Beli','Belum ada');row('Area Jual Jika Sudah Punya',num(tick(m10>x.c?m10:high)));row('Batas Cut Loss',num(tick(low)));
+        c.append(el('div','mut','Tren turun (MA30 di bawah MA60). Titik beli baru dipertimbangkan setelah MA30 kembali di atas MA60. Batas cut loss memakai harga terendah 20 hari.'));
+        if(x.c<=low*1.01)c.append(el('div','warn','Harga sudah berada di sekitar terendah 20 hari.'));
+      }
+      if(own&&files.length===1){
+        row('Harga Beli Anda',num(own)+' ('+pct(100*(x.c/own-1))+')');row('Cut Loss Anda (−5%)',num(tick(own*.95)));row('Target Anda (+10%)',num(tick(own*1.1)));
+        if(x.c<=own*.95)c.append(el('div','warn','Harga tutup sudah melewati cut loss dari harga beli Anda.'));
+      }
+    }catch(e){c.append(el('h2','',name),el('div','warn',e.message))}
+    R.append(c);
+  }
+}
+$('fa').onchange=$('ah').oninput=runAnalisa;
+render();init();
+</script>
+
+</body>
+</html>
